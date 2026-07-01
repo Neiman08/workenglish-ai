@@ -7,7 +7,8 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { T } from '../styles/tokens.js';
 import { ai as aiApi, stats as statsApi } from '../lib/api.js';
-import { playCharacterVoice, startListening, getPersonaVoice, getCharacter, CHARACTERS, SPEEDS, CAN_LISTEN } from '../lib/voice.js';
+import { playCharacterVoice, startListening, getPersonaVoice, getCharacter, CHARACTERS, SPEEDS, CAN_LISTEN, ACCENT_LABELS } from '../lib/voice.js';
+import TeacherAvatar from '../components/TeacherAvatar.jsx';
 
 const MAX_TURNS = 8;
 
@@ -871,20 +872,31 @@ function CharacterSelect({ characters, onSelect, mod }) {
                 cursor: 'pointer', textAlign: 'left', width: '100%',
                 transition: 'transform 0.15s, border-color 0.2s',
               }}>
-              <div style={{ width: 56, height: 56, borderRadius: 18, flexShrink: 0,
-                background: 'linear-gradient(135deg,rgba(124,58,237,0.2),rgba(59,130,246,0.12))',
-                border: `1px solid ${T.purple}33`,
-                display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 30 }}>
-                {cd.emoji || char.avatar}
-              </div>
+              <TeacherAvatar photo={cd.photo} emoji={cd.emoji || char.avatar} size={56} />
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontWeight: 800, fontSize: 16 }}>{char.name}</div>
-                <div style={{ fontSize: 12, color: T.muted, marginTop: 2 }}>{char.role}</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <div style={{ fontWeight: 800, fontSize: 16 }}>{char.name}</div>
+                  {cd.rating && (
+                    <span style={{ fontSize: 11, color: T.amber, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                      ⭐ {cd.rating}
+                    </span>
+                  )}
+                </div>
+                <div style={{ fontSize: 12, color: T.muted, marginTop: 2 }}>
+                  {cd.specialty || char.role}
+                  {cd.experienceYears && ` · ${cd.experienceYears} años de experiencia`}
+                </div>
                 <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
                   <span style={{ fontSize: 10, color: T.purpleLight, background: `${T.purple}18`,
                     border: `1px solid ${T.purple}33`, borderRadius: 6, padding: '2px 7px', fontWeight: 600 }}>
                     {speedLabel}
                   </span>
+                  {cd.accent && (
+                    <span style={{ fontSize: 10, color: T.blueLight, background: `${T.blueLight}18`,
+                      border: `1px solid ${T.blueLight}33`, borderRadius: 6, padding: '2px 7px', fontWeight: 600 }}>
+                      {ACCENT_LABELS[cd.accent] || cd.accent}
+                    </span>
+                  )}
                   {char.description && (
                     <span style={{ fontSize: 10, color: T.muted, background: T.card2,
                       border: `1px solid ${T.border}`, borderRadius: 6, padding: '2px 7px' }}>
@@ -1494,7 +1506,7 @@ export default function ConversationScreen({ module: mod, scenario, cat, mode = 
     setPreferText(true);
     setSuggestPanel(null);
     setTimeout(() => inputRef.current?.focus(), 100);
-  }, [modeCfg.voiceOnly, handleSubmit]);
+  }, [modeCfg.voiceOnly]); // eslint-disable-line -- handleSubmit is declared below; referenced only inside the callback body, not at declaration time
 
   // ── Submit student answer ───────────────────────────────────
   const handleSubmit = useCallback(async (text, inputType = 'voice') => {
@@ -1725,11 +1737,15 @@ export default function ConversationScreen({ module: mod, scenario, cat, mode = 
           ←
         </button>
 
-        {/* Avatar with online indicator */}
+        {/* Avatar with online indicator — pulses while the character is speaking */}
         <div style={{ position: 'relative', flexShrink: 0 }}>
-          <div className="avatar" style={{ width: 40, height: 40, fontSize: 20 }}>
-            {charData.emoji || persona.avatar}
-          </div>
+          <TeacherAvatar
+            photo={charData.photo}
+            emoji={charData.emoji || persona.avatar}
+            size={40}
+            speaking={phase === P.AI_PLAYING}
+            color={modeCfg.color}
+          />
           <div className="online-dot" style={{ position: 'absolute', bottom: 0, right: 0, width: 11, height: 11, border: '2px solid var(--bg)' }} />
         </div>
 
@@ -2175,6 +2191,10 @@ export default function ConversationScreen({ module: mod, scenario, cat, mode = 
         @keyframes pulseGlow {
           0%, 100% { opacity: 0.6; }
           50%       { opacity: 1; }
+        }
+        @keyframes teacherAvatarPulse {
+          0%, 100% { transform: scale(1); }
+          50%       { transform: scale(1.06); }
         }
       `}</style>
     </div>

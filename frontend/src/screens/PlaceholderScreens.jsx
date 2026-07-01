@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { MODULES_BY_CATEGORY } from '../data/modules.js';
-import { CHARACTERS } from '../lib/voice.js';
+import { CHARACTERS, ACCENT_LABELS } from '../lib/voice.js';
+import TeacherAvatar from '../components/TeacherAvatar.jsx';
 
 export function PlaceholderScreen({ title, emoji, note }) {
   return (
@@ -179,13 +180,18 @@ export function ModuleScreen({ module: mod, cat, navigate }) {
                   style={{
                     background: isSelected ? `${accent}20` : undefined,
                     borderColor: isSelected ? accent + '66' : undefined,
-                    borderRadius: 16, padding: '12px 14px', minWidth: 110, flexShrink: 0,
+                    borderRadius: 16, padding: '12px 14px', minWidth: 128, flexShrink: 0,
                     textAlign: 'center', cursor: 'pointer', color: 'white',
                     transition: 'all .2s',
                   }}>
-                  <div style={{ fontSize: 28, marginBottom: 4 }}>{cd.emoji || char.avatar}</div>
+                  <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 6 }}>
+                    <TeacherAvatar photo={cd.photo} emoji={cd.emoji || char.avatar} size={40} />
+                  </div>
                   <div style={{ fontWeight: 700, fontSize: 12, color: isSelected ? accent : 'var(--text)' }}>{char.name}</div>
-                  <div className="small muted" style={{ marginTop: 2, lineHeight: 1.3 }}>{char.description}</div>
+                  {cd.rating && (
+                    <div style={{ fontSize: 10, color: '#facc15', fontWeight: 700, marginTop: 1 }}>⭐ {cd.rating}</div>
+                  )}
+                  <div className="small muted" style={{ marginTop: 2, lineHeight: 1.3 }}>{cd.specialty || char.description}</div>
                 </button>
               );
             })}
@@ -193,14 +199,18 @@ export function ModuleScreen({ module: mod, cat, navigate }) {
         </div>
       ) : mod.persona && (
         <div className="premium-card" style={{ padding: '14px 16px', marginBottom: 14, display: 'flex', alignItems: 'center', gap: 12, borderColor: `${accent}33`, background: `linear-gradient(90deg,${accent}12,rgba(15,30,52,.92))` }}>
-          <div style={{ width: 46, height: 46, borderRadius: 14, background: accent + '22',
-            display: 'grid', placeItems: 'center', fontSize: 28, flexShrink: 0 }}>
-            {(CHARACTERS[mod.persona.name] || {}).emoji || mod.persona.avatar}
-          </div>
+          <TeacherAvatar photo={(CHARACTERS[mod.persona.name] || {}).photo} emoji={(CHARACTERS[mod.persona.name] || {}).emoji || mod.persona.avatar} size={46} />
           <div>
-            <div style={{ fontWeight: 800, fontSize: 14 }}>{mod.persona.name}</div>
-            <div className="small muted">{mod.persona.role}</div>
-            <div style={{ fontSize: 11, color: accent, marginTop: 2 }}>Inglés americano nativo</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <div style={{ fontWeight: 800, fontSize: 14 }}>{mod.persona.name}</div>
+              {(CHARACTERS[mod.persona.name] || {}).rating && (
+                <span style={{ fontSize: 11, color: '#facc15', fontWeight: 700 }}>⭐ {(CHARACTERS[mod.persona.name] || {}).rating}</span>
+              )}
+            </div>
+            <div className="small muted">{(CHARACTERS[mod.persona.name] || {}).specialty || mod.persona.role}</div>
+            <div style={{ fontSize: 11, color: accent, marginTop: 2 }}>
+              {ACCENT_LABELS[(CHARACTERS[mod.persona.name] || {}).accent] || 'Inglés americano nativo'}
+            </div>
           </div>
         </div>
       )}
