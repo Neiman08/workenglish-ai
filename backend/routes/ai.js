@@ -2,6 +2,7 @@ const router = require('express').Router();
 const OpenAI = require('openai');
 const db = require('../db');
 const { optionalAuth, requireAuth } = require('../middleware/auth');
+const { synthesizeSpeech } = require('../lib/tts');
 
 const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 const MODEL = 'gpt-4o-mini';
@@ -401,16 +402,12 @@ router.post('/tts', async (req, res) => {
   const { text, voice = 'nova', speed = 1.0 } = req.body;
   if (!text) return res.status(400).json({ error: 'text required' });
 
-  const validVoices = ['alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer'];
-
   try {
-    const mp3 = await client.audio.speech.create({
-      model: 'tts-1',
-      voice: validVoices.includes(voice) ? voice : 'nova',
-      input: text.slice(0, 4096),
-      speed: Math.max(0.25, Math.min(4.0, parseFloat(speed) || 1.0)),
+    const buffer = await synthesizeSpeech(client, {
+      text: text.slice(0, 4096),
+      voice,
+      speed: parseFloat(speed) || 1.0,
     });
-    const buffer = Buffer.from(await mp3.arrayBuffer());
     res.set({ 'Content-Type': 'audio/mpeg', 'Content-Length': buffer.length, 'Cache-Control': 'no-cache' });
     res.send(buffer);
   } catch (err) {
