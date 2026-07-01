@@ -368,18 +368,24 @@ export async function playCharacterVoice(text, options = {}) {
 
     // Real amplitude analysis for a live waveform, not a canned animation.
     // Optional: if AudioContext/routing fails, playback still works normally.
-    let analyser = null, rafId = null;
+    let analyser = null, rafId = null, audioCtx = null;
     if (onLevel) {
       try {
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        const ctx = new AudioCtx();
-        const source = ctx.createMediaElementSource(audio);
-        analyser = ctx.createAnalyser();
+        audioCtx = new AudioCtx();
+        // A newly created AudioContext can start `suspended` without a fresh user
+        // gesture. Once routed through createMediaElementSource, the <audio>
+        // element's playback clock is tied to this context — if it stays
+        // suspended, the element silently never reaches 'ended'. Must resume.
+        if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+        const source = audioCtx.createMediaElementSource(audio);
+        analyser = audioCtx.createAnalyser();
         analyser.fftSize = 256;
         source.connect(analyser);
-        analyser.connect(ctx.destination);
+        analyser.connect(audioCtx.destination);
       } catch {
         analyser = null;
+        audioCtx = null;
       }
     }
     const sampleLevel = () => {
@@ -390,7 +396,15 @@ export async function playCharacterVoice(text, options = {}) {
       onLevel(Math.min(1, avg / 90));
       rafId = requestAnimationFrame(sampleLevel);
     };
-    const stopSampling = () => { if (rafId) cancelAnimationFrame(rafId); rafId = null; onLevel?.(0); };
+    // Every TTS call creates its own AudioContext for the analyser — must close
+    // it once done, or contexts accumulate over a multi-turn conversation and
+    // browsers may throttle/suspend the newest ones, stalling playback.
+    const stopSampling = () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = null;
+      onLevel?.(0);
+      if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
+    };
 
     audio.onended = () => { stopSampling(); cleanup(); onEnd?.(); };
     audio.onerror = () => { stopSampling(); cleanup(); onEnd?.(); }; // treat error as "done" to not block UX

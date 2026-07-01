@@ -218,7 +218,7 @@ const formatTime = (ts) => new Date(ts || Date.now()).toLocaleTimeString('es-US'
 
 // Callback props are stable top-level useCallbacks (see call site) so memo()
 // actually skips re-rendering bubbles unrelated to whichever message changed.
-const AudioMsgCard = memo(function AudioMsgCard({ msg, persona, onReplay, onToggleTranscript, onTranslate, onHelpMe, translating }) {
+const AudioMsgCard = memo(function AudioMsgCard({ msg, persona, onReplay, onToggleTranscript, onTranslate, onHelpMe, translating, hideHelp }) {
   const { audioState } = msg;
 
   if (audioState === 'loading') {
@@ -272,10 +272,14 @@ const AudioMsgCard = memo(function AudioMsgCard({ msg, persona, onReplay, onTogg
         <SmallBtn onClick={() => onToggleTranscript(msg.id, msg.showTranscript)} active={msg.showTranscript}>
           {msg.showTranscript ? '🙈 Ocultar' : '👁 Transcripción'}
         </SmallBtn>
-        <SmallBtn onClick={() => onTranslate(msg.id, msg.content)} active={Boolean(msg.translation)}>
-          {translating ? '...' : msg.translation ? '🌐 Ocultar' : '🇪🇸 Traducir'}
-        </SmallBtn>
-        <SmallBtn onClick={() => onHelpMe(msg.id, msg.content)} color={T.rose}>🆘 Ayúdame</SmallBtn>
+        {!hideHelp && (
+          <>
+            <SmallBtn onClick={() => onTranslate(msg.id, msg.content)} active={Boolean(msg.translation)}>
+              {translating ? '...' : msg.translation ? '🌐 Ocultar' : '🇪🇸 Traducir'}
+            </SmallBtn>
+            <SmallBtn onClick={() => onHelpMe(msg.id, msg.content)} color={T.rose}>🆘 Ayúdame</SmallBtn>
+          </>
+        )}
       </div>
     </div>
   );
@@ -1164,13 +1168,38 @@ function ResultsScreen({ summary, module: mod, scenario, character, navigate, ca
   const examPassed = mode === 'exam' && overall >= 75;
   const [animated, setAnimated] = useState(false);
   const [showConfetti, setShowConfetti] = useState(false);
+  // Staged emotional reveal — nothing should land all at once.
+  const [stage, setStage] = useState(0); // 0=hero, 1=ring, 2=badges, 3=skills, 4=narrative, 5=actions
+  const [displayXp, setDisplayXp] = useState(0);
 
   useEffect(() => {
-    const t1 = setTimeout(() => setAnimated(true), 150);
-    const t2 = setTimeout(() => setShowConfetti(overall >= 75), 300);
-    const t3 = setTimeout(() => setShowConfetti(false), 2400);
-    return () => { clearTimeout(t1); clearTimeout(t2); clearTimeout(t3); };
+    const timers = [
+      setTimeout(() => setStage(1), 150),
+      setTimeout(() => setAnimated(true), 200),
+      setTimeout(() => setShowConfetti(overall >= 75), 350),
+      setTimeout(() => setShowConfetti(false), 2450),
+      setTimeout(() => setStage(2), 900),
+      setTimeout(() => setStage(3), 1150),
+      setTimeout(() => setStage(4), 1350),
+      setTimeout(() => setStage(5), 1550),
+    ];
+    return () => timers.forEach(clearTimeout);
   }, [overall]);
+
+  // XP counts up once the badges stage reveals — a small, satisfying payoff.
+  useEffect(() => {
+    if (stage < 2) return;
+    const start = performance.now();
+    const duration = 700;
+    let raf;
+    const tick = (now) => {
+      const t = Math.min(1, (now - start) / duration);
+      setDisplayXp(Math.round(xp * (1 - Math.pow(1 - t, 3))));
+      if (t < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [stage, xp]);
 
   const skillRows = [
     { key: 'listening',     label: 'Listening',      emoji: '🎧', color: T.blueLight },
@@ -1199,17 +1228,19 @@ function ResultsScreen({ summary, module: mod, scenario, character, navigate, ca
       <Confetti active={showConfetti} />
 
       {/* Hero header */}
-      <div style={{ textAlign: 'center', paddingTop: 40, marginBottom: 24, animation: 'fadeIn 0.4s ease' }}>
-        <div style={{ fontSize: 28, marginBottom: 8 }}>🎉</div>
-        <h2 className="h2" style={{ marginBottom: 4 }}>
+      <div style={{ textAlign: 'center', paddingTop: 40, marginBottom: 24, animation: 'screenFadeIn 0.4s ease both' }}>
+        <div style={{ fontSize: 32, marginBottom: 8, animation: overall >= 75 ? 'pulse 1.6s ease-in-out infinite' : 'none' }}>
+          {overall >= 85 ? '🎉' : overall >= 70 ? '✨' : '💪'}
+        </div>
+        <h2 className="h2" style={{ marginBottom: 4, fontSize: 24 }}>
           {overall >= 85 ? '¡Excelente trabajo!' : overall >= 70 ? '¡Muy bien!' : '¡Sigue practicando!'}
         </h2>
 
         {character && (
-          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8,
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10,
             background: 'rgba(255,255,255,.06)', border: '1px solid rgba(255,255,255,.08)', borderRadius: 20,
-            padding: '5px 14px', marginBottom: 20 }}>
-            <span style={{ fontSize: 18 }}>{charData.emoji || character.avatar}</span>
+            padding: '6px 16px 6px 6px', marginBottom: 22 }}>
+            <TeacherAvatar photo={charData.photo} emoji={charData.emoji || character.avatar} size={30} />
             <div style={{ textAlign: 'left' }}>
               <div style={{ fontSize: 12, fontWeight: 700 }}>con {character.name}</div>
               <div className="small muted">{scenario?.label}</div>
@@ -1217,9 +1248,16 @@ function ResultsScreen({ summary, module: mod, scenario, character, navigate, ca
           </div>
         )}
 
-        {/* Animated SVG ring */}
-        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 20 }}>
+        {/* Animated SVG ring with a celebratory glow behind it when passing */}
+        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 20,
+          opacity: stage >= 1 ? 1 : 0, transform: stage >= 1 ? 'scale(1)' : 'scale(0.85)',
+          transition: 'opacity .4s ease, transform .4s cubic-bezier(0.34,1.3,0.64,1)' }}>
           <div style={{ position: 'relative', width: ringSize, height: ringSize }}>
+            {overall >= 75 && (
+              <div style={{ position: 'absolute', inset: -30, borderRadius: '50%',
+                background: `radial-gradient(circle, ${overallColor}33 0%, transparent 70%)`,
+                animation: 'pulseGlow 2.2s ease-in-out infinite' }} />
+            )}
             <svg width={ringSize} height={ringSize} style={{ transform: 'rotate(-90deg)', position: 'absolute' }}>
               <circle cx={ringSize/2} cy={ringSize/2} r={r} fill="none" stroke="rgba(255,255,255,.08)" strokeWidth={stroke} />
               <circle cx={ringSize/2} cy={ringSize/2} r={r} fill="none" stroke={overallColor} strokeWidth={stroke}
@@ -1230,17 +1268,19 @@ function ResultsScreen({ summary, module: mod, scenario, character, navigate, ca
             <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column',
               alignItems: 'center', justifyContent: 'center' }}>
               <div style={{ fontSize: 32, marginBottom: 2 }}>{overallEmoji}</div>
-              <div style={{ fontSize: 32, fontWeight: 900, color: overallColor, lineHeight: 1 }}>{overall}</div>
+              <div style={{ fontSize: 34, fontWeight: 900, color: overallColor, lineHeight: 1 }}>{overall}</div>
               <div className="small muted">de 100</div>
             </div>
           </div>
         </div>
 
         {/* XP + grade + help badges */}
-        <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap',
+          opacity: stage >= 2 ? 1 : 0, transform: stage >= 2 ? 'translateY(0)' : 'translateY(6px)',
+          transition: 'opacity .35s ease, transform .35s cubic-bezier(0.34,1.3,0.64,1)' }}>
           <div className="pill yellow" style={{ gap: 6, padding: '8px 16px' }}>
             <span style={{ fontSize: 16 }}>⭐</span>
-            <span style={{ fontSize: 15, fontWeight: 800 }}>+{xp} XP</span>
+            <span style={{ fontSize: 15, fontWeight: 800, fontVariantNumeric: 'tabular-nums' }}>+{displayXp} XP</span>
           </div>
           <div style={{ background: overallColor + '18', border: `1px solid ${overallColor}44`,
             borderRadius: 20, display: 'inline-flex', alignItems: 'center',
@@ -1257,7 +1297,9 @@ function ResultsScreen({ summary, module: mod, scenario, character, navigate, ca
       </div>
 
       {/* Skill bars */}
-      <div className="premium-card" style={{ padding: '18px 20px', marginBottom: 14 }}>
+      <div className="premium-card" style={{ padding: '18px 20px', marginBottom: 14,
+        opacity: stage >= 3 ? 1 : 0, transform: stage >= 3 ? 'translateY(0)' : 'translateY(10px)',
+        transition: 'opacity .4s ease, transform .4s cubic-bezier(0.34,1.3,0.64,1)' }}>
         <div style={{ fontWeight: 800, fontSize: 11, marginBottom: 14, color: T.muted, letterSpacing: 1 }}>DESGLOSE DE HABILIDADES</div>
         {skillRows.map((s, idx) => {
           const val = scores[s.key] || 0;
@@ -1277,7 +1319,7 @@ function ResultsScreen({ summary, module: mod, scenario, character, navigate, ca
               </div>
               <div style={{ height: 7, background: T.border, borderRadius: 4, overflow: 'hidden' }}>
                 <div style={{
-                  width: animated ? `${val}%` : '0%', height: '100%', background: `linear-gradient(90deg,${s.color}cc,${s.color})`,
+                  width: stage >= 3 ? `${val}%` : '0%', height: '100%', background: `linear-gradient(90deg,${s.color}cc,${s.color})`,
                   borderRadius: 4, transition: `width ${0.6 + idx * 0.1}s cubic-bezier(0.34,1.56,0.64,1)`,
                   boxShadow: `0 0 10px ${s.color}55`,
                 }} />
@@ -1287,18 +1329,24 @@ function ResultsScreen({ summary, module: mod, scenario, character, navigate, ca
         })}
       </div>
 
-      {/* AI narrative */}
+      {/* AI narrative — from Emily, the same coach persona used everywhere else */}
       {narrative && (
         <div style={{ background: T.purple + '12', border: `1px solid ${T.purple}30`,
-          borderRadius: 18, padding: '16px 18px', marginBottom: 14 }}>
+          borderRadius: 18, padding: '16px 18px', marginBottom: 14,
+          opacity: stage >= 4 ? 1 : 0, transform: stage >= 4 ? 'translateY(0)' : 'translateY(10px)',
+          transition: 'opacity .4s ease, transform .4s cubic-bezier(0.34,1.3,0.64,1)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-            <span style={{ fontSize: 24 }}>👩‍🏫</span>
+            <TeacherAvatar photo={CHARACTERS['Emily']?.photo} emoji={CHARACTERS['Emily']?.emoji || '👩‍🏫'} size={28} />
             <div style={{ fontWeight: 800, fontSize: 13, color: T.purpleLight }}>Análisis de Emily, tu Coach</div>
           </div>
           <div style={{ fontSize: 13, lineHeight: 1.7, color: T.textSoft }}>{narrative}</div>
         </div>
       )}
 
+      <div style={{
+        opacity: stage >= 4 ? 1 : 0, transform: stage >= 4 ? 'translateY(0)' : 'translateY(10px)',
+        transition: 'opacity .4s ease, transform .4s cubic-bezier(0.34,1.3,0.64,1)',
+      }}>
       {/* Practice recommendation */}
       {practiceRecommendation && (
         <div style={{ background: T.green + '12', border: `1px solid ${T.green}30`,
@@ -1399,9 +1447,12 @@ function ResultsScreen({ summary, module: mod, scenario, character, navigate, ca
           })}
         </div>
       )}
+      </div>
 
       {/* Actions */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10,
+        opacity: stage >= 5 ? 1 : 0, transform: stage >= 5 ? 'translateY(0)' : 'translateY(10px)',
+        transition: 'opacity .4s ease, transform .4s cubic-bezier(0.34,1.3,0.64,1)' }}>
         {mode !== 'exam' && (
           <button className="primary-btn" onClick={() => navigate('conversation', { module: mod, scenario, cat, mode })}>
             🔄 Repetir este escenario
@@ -1518,7 +1569,7 @@ export default function ConversationScreen({ module: mod, scenario, cat, mode = 
   // ── Exam countdown timer ────────────────────────────────────
   useEffect(() => {
     if (mode !== 'exam') return;
-    const activeDone = [P.RESULTS, P.CHAR_SELECT, P.SUMMARY_LOADING];
+    const activeDone = [P.RESULTS, P.CHAR_SELECT, P.SUMMARY_LOAD];
     if (activeDone.includes(phase)) return;
     const id = setInterval(() => {
       setExamSecondsLeft(s => {
@@ -2092,6 +2143,7 @@ export default function ConversationScreen({ module: mod, scenario, cat, mode = 
                   onToggleTranscript={handleToggleTranscript}
                   onTranslate={handleTranslate}
                   onHelpMe={handleHelpMe}
+                  hideHelp={modeCfg.noHelp}
                 />
                 <div style={{ fontSize: 10, color: T.muted, marginTop: 4, marginLeft: 6 }}>{formatTime(msg.createdAt)}</div>
               </div>
@@ -2104,12 +2156,14 @@ export default function ConversationScreen({ module: mod, scenario, cat, mode = 
                 <div style={aiBubble}>
                   <div style={{ fontSize: 12, color: T.muted, marginBottom: 6 }}>💬 {persona.name}</div>
                   <div style={{ fontSize: 14, lineHeight: 1.5, marginBottom: 10 }}>{msg.content}</div>
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                    <SmallBtn onClick={() => handleTranslate(msg.id, msg.content)} active={Boolean(msg.translation)}>
-                      {translatingId === msg.id ? '...' : msg.translation ? '🌐 Ocultar' : '🇪🇸 Traducir'}
-                    </SmallBtn>
-                    <SmallBtn onClick={() => handleHelpMe(msg.id, msg.content)} color={T.rose}>🆘 Ayúdame</SmallBtn>
-                  </div>
+                  {!modeCfg.noHelp && (
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <SmallBtn onClick={() => handleTranslate(msg.id, msg.content)} active={Boolean(msg.translation)}>
+                        {translatingId === msg.id ? '...' : msg.translation ? '🌐 Ocultar' : '🇪🇸 Traducir'}
+                      </SmallBtn>
+                      <SmallBtn onClick={() => handleHelpMe(msg.id, msg.content)} color={T.rose}>🆘 Ayúdame</SmallBtn>
+                    </div>
+                  )}
                   {msg.translation && (
                     <div style={{ fontSize: 12, color: T.textSoft, fontStyle: 'italic',
                       background: T.card3, borderRadius: 8, padding: '5px 8px', marginTop: 8 }}>
@@ -2234,7 +2288,7 @@ export default function ConversationScreen({ module: mod, scenario, cat, mode = 
                   👂 Listening... {Math.floor(listenElapsedSec / 60)}:{(listenElapsedSec % 60).toString().padStart(2, '0')}
                 </div>
               : <div className="small muted">Toca para hablar en inglés</div>}
-            {!modeCfg.voiceOnly && !modeCfg.noHelp && (
+            {!modeCfg.voiceOnly && (
               <button onClick={() => setPreferText(true)} style={{
                 background: 'none', border: 'none', color: 'var(--muted)', fontSize: 11, cursor: 'pointer',
                 textDecoration: 'underline',
@@ -2278,8 +2332,8 @@ export default function ConversationScreen({ module: mod, scenario, cat, mode = 
                 ↑
               </button>
             </div>
-            {/* Hide voice toggle in Writing/Exam modes */}
-            {CAN_LISTEN && !modeCfg.textOnly && !modeCfg.noHelp && (
+            {/* Hide voice toggle in Writing mode — it's permanently text-only */}
+            {CAN_LISTEN && !modeCfg.textOnly && (
               <button onClick={() => setPreferText(false)} style={{
                 background: 'none', border: 'none', color: T.muted, fontSize: 11,
                 cursor: 'pointer', marginTop: 6, textDecoration: 'underline',
