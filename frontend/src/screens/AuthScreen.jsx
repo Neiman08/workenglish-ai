@@ -9,6 +9,8 @@ const FEATURES = [
   { emoji: '🇺🇸', text: 'Inglés para la vida en EE.UU.' },
 ];
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export default function AuthScreen({ onAuth }) {
   const [mode, setMode] = useState('login');
   const [form, setForm] = useState({ email: '', name: '', password: '' });
@@ -17,14 +19,33 @@ export default function AuthScreen({ onAuth }) {
   const [focused, setFocused] = useState(null);
 
   const submit = async () => {
-    setError(''); setLoading(true);
+    setError('');
+
+    if (mode === 'register' && !form.name.trim()) {
+      console.warn('[AuthScreen] validación falló en: name');
+      setError('Revisa tu nombre, correo o contraseña.');
+      return;
+    }
+    if (!EMAIL_RE.test(form.email.trim())) {
+      console.warn('[AuthScreen] validación falló en: email');
+      setError('Revisa tu nombre, correo o contraseña.');
+      return;
+    }
+    if (form.password.length < 6) {
+      console.warn('[AuthScreen] validación falló en: password');
+      setError('Revisa tu nombre, correo o contraseña.');
+      return;
+    }
+
+    setLoading(true);
     try {
       const data = mode === 'login'
-        ? await authApi.login({ email: form.email, password: form.password })
-        : await authApi.register({ email: form.email, password: form.password, name: form.name });
+        ? await authApi.login({ email: form.email.trim(), password: form.password })
+        : await authApi.register({ email: form.email.trim(), password: form.password, name: form.name.trim() });
       tokenStore.set(data.token);
       onAuth(data.user, mode === 'register');
     } catch (err) {
+      console.error('[AuthScreen] fallo en submit:', err.message);
       setError(err.message);
     }
     setLoading(false);

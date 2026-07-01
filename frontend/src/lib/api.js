@@ -19,7 +19,12 @@ async function req(method, path, body) {
     const err = await res.json().catch(() => ({ error: 'Network error' }));
     throw new Error(err.error || `HTTP ${res.status}`);
   }
-  return res.json();
+  try {
+    return await res.json();
+  } catch {
+    console.error(`[api] Respuesta no-JSON de ${path} (status ${res.status}) — revisa VITE_API_URL / CORS`);
+    throw new Error('No se pudo conectar con el servidor. Intenta de nuevo.');
+  }
 }
 
 const get = (path) => req('GET', path);

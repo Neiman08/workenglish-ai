@@ -12,6 +12,8 @@ services:
         generateValue: true
       - key: OPENAI_API_KEY
         sync: false
+      - key: FRONTEND_URL
+        value: https://workenglish-frontend.onrender.com
 
   - type: web
     name: workenglish-frontend
@@ -19,3 +21,6 @@ services:
     rootDir: frontend
     buildCommand: npm install && npm run build
     staticPublishPath: dist
+    envVars:
+      - key: VITE_API_URL
+        value: https://workenglish-backend.onrender.com
