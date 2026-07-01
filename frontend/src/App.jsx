@@ -191,7 +191,7 @@ export default function App() {
 
             <div className="grid-2">
               {CATEGORIES.filter(c => c.id !== 'trabajo').map(cat => (
-                <button key={cat.id} onClick={() => navigate(cat.id === 'ciudadania' ? 'citizenship' : 'category', { cat })}
+                <button key={cat.id} onClick={() => navigate('category', { cat })}
                   className="card-hover"
                   style={{ background: cat.g, borderRadius: 20, padding: '16px 14px', border: 'none',
                     minHeight: 92, textAlign: 'left', color: 'white', display: 'flex', flexDirection: 'column',
@@ -231,7 +231,7 @@ export default function App() {
             <div style={{ fontSize: 10, fontWeight: 800, color: 'var(--muted)', letterSpacing: 0.8, marginBottom: 12 }}>CATEGORÍAS</div>
             <div className="grid-2">
               {CATEGORIES.map(cat => (
-                <button key={cat.id} onClick={() => navigate(cat.id === 'ciudadania' ? 'citizenship' : 'category', { cat })}
+                <button key={cat.id} onClick={() => navigate('category', { cat })}
                   className="card-hover"
                   style={{ background: cat.g, borderRadius: 20, padding: '16px 14px', border: 'none',
                     minHeight: 86, textAlign: 'left', color: 'white', display: 'flex', flexDirection: 'column',

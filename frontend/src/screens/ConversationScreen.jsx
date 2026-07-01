@@ -4,7 +4,7 @@
 //           "¿Qué puedo decir?" with 3-level help + practice mode,
 //           comprehension detection, enhanced results, real voices
 // ================================================================
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo, memo } from 'react';
 import { T } from '../styles/tokens.js';
 import { ai as aiApi, stats as statsApi } from '../lib/api.js';
 import { playCharacterVoice, startListening, getPersonaVoice, getCharacter, CHARACTERS, SPEEDS, CAN_LISTEN, ACCENT_LABELS } from '../lib/voice.js';
@@ -63,21 +63,162 @@ function SmallBtn({ children, onClick, active, color, disabled }) {
 }
 
 
+// ── Animated skill bar (Pronunciación/Gramática/Fluidez/Naturalidad) ──
+function SkillBar({ label, value, color }) {
+  const [grown, setGrown] = useState(false);
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => setGrown(true));
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  return (
+    <div style={{ marginBottom: 8 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 3 }}>
+        <span style={{ color: T.muted, fontWeight: 600 }}>{label}</span>
+        <span style={{ color, fontWeight: 800 }}>{value}%</span>
+      </div>
+      <div style={{ height: 6, background: T.border, borderRadius: 4, overflow: 'hidden' }}>
+        <div style={{
+          width: grown ? `${value}%` : '0%', height: '100%',
+          background: `linear-gradient(90deg,${color}cc,${color})`,
+          borderRadius: 4, transition: 'width .7s cubic-bezier(0.34,1.56,0.64,1)',
+        }} />
+      </div>
+    </div>
+  );
+}
+
+// ── Premium per-turn feedback card ─────────────────────────────
+const FeedbackCard = memo(function FeedbackCard({ data: d, mode }) {
+  const scoreColor = d.score >= 80 ? T.green : d.score >= 65 ? T.amber : T.rose;
+  const headline = d.score >= 88 ? 'Excelente' : d.score >= 72 ? 'Muy bien' : 'Casi perfecto';
+  const headlineEmoji = d.score >= 88 ? '🌟' : d.score >= 72 ? '👍' : '💪';
+  const s = d.scores || {};
+  const skillRows = [
+    s.pronunciation != null && { label: 'Pronunciación', value: s.pronunciation, color: T.blueLight },
+    s.grammar != null && { label: 'Gramática', value: s.grammar, color: T.purple },
+    s.fluency != null && { label: 'Fluidez', value: s.fluency, color: T.green },
+    s.naturalness != null && { label: 'Naturalidad', value: s.naturalness, color: T.amber },
+  ].filter(Boolean);
+
+  return (
+    <div style={{
+      background: `linear-gradient(135deg,${scoreColor}0f,${T.card}f2)`,
+      border: `1px solid ${scoreColor}44`, borderRadius: 22, padding: '16px 18px',
+      animation: 'bubbleInLeft .3s cubic-bezier(0.34,1.3,0.64,1) both',
+    }}>
+      {/* Headline row */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span style={{ fontSize: 20 }}>{headlineEmoji}</span>
+          <span style={{ fontWeight: 900, fontSize: 15, color: scoreColor }}>{headline}</span>
+        </div>
+        {d.score && (
+          <div style={{ background: scoreColor + '22', border: `1px solid ${scoreColor}55`,
+            borderRadius: 20, padding: '3px 10px', fontSize: 11, fontWeight: 800, color: scoreColor }}>
+            {d.score}/100
+          </div>
+        )}
+      </div>
+
+      {/* Animated skill bars */}
+      {skillRows.length > 0 && (
+        <div style={{ marginBottom: 10 }}>
+          {skillRows.map(row => <SkillBar key={row.label} {...row} />)}
+        </div>
+      )}
+
+      {/* Good */}
+      {d.good && (
+        <div style={{ fontSize: 12, color: T.green, lineHeight: 1.5, marginBottom: d.hasError ? 8 : 0 }}>
+          ✅ {d.good}
+        </div>
+      )}
+
+      {/* Error explanation */}
+      {d.hasError && d.improve && (
+        <div style={{ fontSize: 13, color: T.textSoft, lineHeight: 1.5, marginBottom: 6 }}>
+          {d.improve}
+        </div>
+      )}
+
+      {d.hasError && d.errorExplanation && (
+        <div style={{ fontSize: 12, color: T.muted, lineHeight: 1.5, marginBottom: 6,
+          background: T.card3, borderRadius: 10, padding: '6px 10px' }}>
+          ℹ️ {d.errorExplanation}
+        </div>
+      )}
+
+      {/* Natural alternative */}
+      {d.hasError && d.natural && (
+        <div style={{ background: T.amber + '15', border: `1px solid ${T.amber}33`,
+          borderRadius: 12, padding: '8px 12px', marginBottom: 6 }}>
+          <div style={{ fontSize: 10, fontWeight: 700, color: T.amber, marginBottom: 3 }}>MEJOR FORMA</div>
+          <div style={{ fontSize: 13, color: T.text, fontWeight: 700 }}>"{d.natural}"</div>
+        </div>
+      )}
+
+      {/* Writing mode alternatives */}
+      {mode === 'writing' && d.alternatives?.length > 0 && (
+        <div style={{ marginTop: 10 }}>
+          <div style={{ fontSize: 10, fontWeight: 700, color: T.muted, marginBottom: 6, letterSpacing: 0.5 }}>
+            TAMBIÉN PUEDES DECIR
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {d.alternatives.map((alt, i) => {
+              const altColors = [T.blueLight, T.green, T.purple];
+              const c = altColors[i] || T.purple;
+              return (
+                <div key={alt.style} style={{
+                  background: `${c}10`, border: `1px solid ${c}30`,
+                  borderRadius: 10, padding: '8px 10px',
+                }}>
+                  <div style={{ fontSize: 9, fontWeight: 800, color: c, marginBottom: 2, letterSpacing: 0.4 }}>
+                    {alt.label?.toUpperCase()}
+                  </div>
+                  <div style={{ fontSize: 12, color: T.text, fontWeight: 600 }}>"{alt.text}"</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Pronunciation note */}
+      {d.pronunciationNote && (
+        <div style={{ fontSize: 11, color: T.blueLight, lineHeight: 1.4, marginTop: 4,
+          display: 'flex', gap: 5, alignItems: 'flex-start' }}>
+          <span style={{ flexShrink: 0 }}>🔊</span>
+          <span>{d.pronunciationNote}</span>
+        </div>
+      )}
+    </div>
+  );
+});
+
 // ── AI Message Bubble (audio mode) ────────────────────────────
 const aiBubble = {
-  background: 'rgba(20,37,63,.94)', border: '1px solid rgba(255,255,255,.07)',
-  borderRadius: '6px 20px 20px 20px', padding: '13px 15px',
-  maxWidth: '86%', alignSelf: 'flex-start', fontSize: 14, lineHeight: 1.45,
-  animation: 'bubbleIn .22s ease both',
+  background: 'linear-gradient(180deg,rgba(26,45,74,.96),rgba(18,32,54,.96))',
+  borderTop: '1px solid rgba(255,255,255,.08)', borderRight: '1px solid rgba(255,255,255,.08)',
+  borderBottom: '1px solid rgba(255,255,255,.08)', borderLeft: '3px solid rgba(124,58,237,.4)',
+  borderRadius: '8px 22px 22px 22px', padding: '14px 17px',
+  maxWidth: '86%', alignSelf: 'flex-start', fontSize: 14, lineHeight: 1.5,
+  boxShadow: '0 4px 16px rgba(0,0,0,.22)',
+  transformOrigin: 'top left',
+  animation: 'bubbleInLeft .28s cubic-bezier(0.34,1.4,0.64,1) both',
 };
 const userBubble = {
-  background: 'linear-gradient(135deg,#7c4dff,#4f46e5)', color: '#fff',
-  borderRadius: '20px 20px 6px 20px', padding: '13px 15px',
-  maxWidth: '86%', alignSelf: 'flex-end', fontSize: 14, lineHeight: 1.45,
-  animation: 'bubbleIn .22s ease both',
+  background: 'linear-gradient(135deg,#7c4dff,#5b4fe8)', color: '#fff',
+  borderRadius: '22px 22px 8px 22px', padding: '14px 17px',
+  maxWidth: '86%', alignSelf: 'flex-end', fontSize: 14, lineHeight: 1.5,
+  boxShadow: '0 4px 18px rgba(124,77,255,.32)',
+  transformOrigin: 'top right',
+  animation: 'bubbleInRight .28s cubic-bezier(0.34,1.4,0.64,1) both',
 };
+const formatTime = (ts) => new Date(ts || Date.now()).toLocaleTimeString('es-US', { hour: 'numeric', minute: '2-digit' });
 
-function AudioMsgCard({ msg, persona, onReplay, onToggleTranscript, onTranslate, onHelpMe, translating }) {
+// Callback props are stable top-level useCallbacks (see call site) so memo()
+// actually skips re-rendering bubbles unrelated to whichever message changed.
+const AudioMsgCard = memo(function AudioMsgCard({ msg, persona, onReplay, onToggleTranscript, onTranslate, onHelpMe, translating }) {
   const { audioState } = msg;
 
   if (audioState === 'loading') {
@@ -93,7 +234,7 @@ function AudioMsgCard({ msg, persona, onReplay, onToggleTranscript, onTranslate,
 
   if (audioState === 'playing') {
     return (
-      <div style={{ ...aiBubble, border: `1px solid ${T.green}44` }}>
+      <div style={{ ...aiBubble, borderTop: `1px solid ${T.green}44`, borderRight: `1px solid ${T.green}44`, borderBottom: `1px solid ${T.green}44`, borderLeft: `3px solid ${T.green}` }}>
         <div style={{ fontSize: 12, color: T.green, fontWeight: 700, marginBottom: 6 }}>
           🔊 {persona.name} está hablando...
         </div>
@@ -107,7 +248,7 @@ function AudioMsgCard({ msg, persona, onReplay, onToggleTranscript, onTranslate,
       <div style={{ fontSize: 12, color: T.muted, marginBottom: 6 }}>🎧 {persona.name}</div>
 
       {audioState === 'blocked' && (
-        <button onClick={onReplay} style={{
+        <button onClick={() => onReplay(msg)} style={{
           background: T.g1, border: 'none', borderRadius: 10,
           padding: '8px 16px', color: '#fff', fontWeight: 700,
           fontSize: 13, cursor: 'pointer', marginBottom: 8,
@@ -127,18 +268,18 @@ function AudioMsgCard({ msg, persona, onReplay, onToggleTranscript, onTranslate,
       )}
 
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-        {audioState === 'done' && <SmallBtn onClick={onReplay}>🔊 Repetir</SmallBtn>}
-        <SmallBtn onClick={onToggleTranscript} active={msg.showTranscript}>
+        {audioState === 'done' && <SmallBtn onClick={() => onReplay(msg)}>🔊 Repetir</SmallBtn>}
+        <SmallBtn onClick={() => onToggleTranscript(msg.id, msg.showTranscript)} active={msg.showTranscript}>
           {msg.showTranscript ? '🙈 Ocultar' : '👁 Transcripción'}
         </SmallBtn>
-        <SmallBtn onClick={onTranslate} active={Boolean(msg.translation)}>
+        <SmallBtn onClick={() => onTranslate(msg.id, msg.content)} active={Boolean(msg.translation)}>
           {translating ? '...' : msg.translation ? '🌐 Ocultar' : '🇪🇸 Traducir'}
         </SmallBtn>
-        <SmallBtn onClick={onHelpMe} color={T.rose}>🆘 Ayúdame</SmallBtn>
+        <SmallBtn onClick={() => onHelpMe(msg.id, msg.content)} color={T.rose}>🆘 Ayúdame</SmallBtn>
       </div>
     </div>
   );
-}
+});
 
 // ── "¿Qué puedo decir?" — 3-level suggest panel ───────────────
 function SuggestPanel({ loading, data, voiceName, level, onClose, onUseAnswer }) {
@@ -659,62 +800,79 @@ function CoachPanel({ loading, data, voiceName, onClose, onUseAnswer }) {
     });
   };
 
+  const mentor = CHARACTERS['Emily'];
+
   return (
     <>
-      <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 40, background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(4px)' }} />
+      <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 40, background: 'rgba(0,0,0,0.55)', backdropFilter: 'blur(3px)' }} />
       <div style={{
         position: 'fixed', bottom: 0, left: '50%', transform: 'translateX(-50%)',
         width: '100%', maxWidth: 440, zIndex: 50,
         background: 'linear-gradient(180deg,#0a1020 0%,#060c18 100%)',
         border: '1px solid rgba(96,165,250,0.4)', borderBottom: 'none',
-        borderRadius: '22px 22px 0 0',
+        borderRadius: '26px 26px 0 0',
         padding: '0 0 max(20px,env(safe-area-inset-bottom))',
         maxHeight: '90vh', overflowY: 'auto',
         boxShadow: '0 -8px 60px rgba(59,130,246,0.25)',
-        animation: 'slideUp 0.25s ease',
+        animation: 'slideUp 0.3s cubic-bezier(0.32,0.9,0.44,1)',
       }}>
         {/* Handle */}
         <div style={{ display: 'flex', justifyContent: 'center', padding: '12px 0 4px' }}>
           <div style={{ width: 40, height: 4, borderRadius: 2, background: 'rgba(96,165,250,0.35)' }} />
         </div>
 
-        {/* Header */}
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '6px 20px 14px', borderBottom: '1px solid rgba(96,165,250,0.15)', marginBottom: 16 }}>
-          <div>
-            <div style={{ fontWeight: 900, fontSize: 17, display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 20 }}>💡</span> Coach IA
-            </div>
-            <div style={{ fontSize: 11, color: T.muted, marginTop: 2 }}>Tu profesor personal en tiempo real</div>
+        {/* Mentor header — photo + name, not a generic popup title */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 20px 16px', borderBottom: '1px solid rgba(96,165,250,0.15)', marginBottom: 16 }}>
+          <TeacherAvatar photo={mentor.photo} emoji={mentor.emoji} size={48} color={T.blueLight} online />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontWeight: 900, fontSize: 16 }}>Emily</div>
+            <div style={{ fontSize: 11, color: T.muted, marginTop: 1 }}>Tu Coach IA · te está escuchando</div>
           </div>
-          <button onClick={onClose} style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, padding: '5px 10px', color: T.muted, fontSize: 12, cursor: 'pointer' }}>Cerrar</button>
+          <button onClick={onClose} style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, padding: '5px 10px', color: T.muted, fontSize: 12, cursor: 'pointer', flexShrink: 0 }}>Cerrar</button>
         </div>
 
         {loading && (
           <div style={{ textAlign: 'center', padding: '50px 20px' }}>
-            <div style={{ fontSize: 42, marginBottom: 14, animation: 'pulse 1.5s ease-in-out infinite' }}>💡</div>
-            <div style={{ color: T.muted, fontSize: 13 }}>El coach está analizando la conversación...</div>
+            <TeacherAvatar photo={mentor.photo} emoji={mentor.emoji} size={56} speaking color={T.blueLight} />
+            <div style={{ color: T.muted, fontSize: 13, marginTop: 14 }}>Emily está pensando en el mejor consejo para ti...</div>
           </div>
         )}
 
         {!loading && data && (
           <div style={{ padding: '0 16px 16px' }}>
 
-            {/* A. What to say — level tabs */}
+            {/* Consejo */}
+            {data.whyItWorks && (
+              <div style={{ background: 'rgba(124,58,237,0.1)', border: '1px solid rgba(124,58,237,0.25)', borderRadius: 16, padding: '14px 16px', marginBottom: 12 }}>
+                <div style={{ fontWeight: 800, fontSize: 10, color: T.purpleLight, marginBottom: 8, letterSpacing: 1.2 }}>💜 CONSEJO DE EMILY</div>
+                <div style={{ fontSize: 14, lineHeight: 1.6, color: T.text }}>{data.whyItWorks}</div>
+              </div>
+            )}
+
+            {/* Qué mejorar */}
+            {data.avoidThis && (
+              <div style={{ background: 'rgba(244,63,94,0.1)', border: '1px solid rgba(244,63,94,0.25)', borderRadius: 16, padding: '14px 16px', marginBottom: 12 }}>
+                <div style={{ fontWeight: 800, fontSize: 10, color: T.rose, marginBottom: 8, letterSpacing: 1.2 }}>⚠️ QUÉ MEJORAR</div>
+                <div style={{ fontSize: 13, lineHeight: 1.6, color: T.textSoft }}>{data.avoidThis}</div>
+              </div>
+            )}
+
+            {/* Ejemplo — level tabs */}
             <div style={{ background: 'rgba(59,130,246,0.1)', border: '1px solid rgba(59,130,246,0.25)', borderRadius: 16, padding: '14px 16px', marginBottom: 12 }}>
-              <div style={{ fontWeight: 800, fontSize: 10, color: T.blueLight, marginBottom: 10, letterSpacing: 1.2 }}>A. QUÉ DECIR AHORA</div>
+              <div style={{ fontWeight: 800, fontSize: 10, color: T.blueLight, marginBottom: 10, letterSpacing: 1.2 }}>💬 EJEMPLO — QUÉ DECIR AHORA</div>
               <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
                 {levels.map(l => (
                   <button key={l.key} onClick={() => { setActiveLevel(l.key); setSpokenResult(null); }} style={{
                     flex: 1, background: activeLevel === l.key ? l.color + '25' : 'transparent',
                     border: `1px solid ${activeLevel === l.key ? l.color + '66' : T.border}`,
                     borderRadius: 8, padding: '5px 4px', color: activeLevel === l.key ? l.color : T.muted,
-                    fontSize: 10, fontWeight: 700, cursor: 'pointer',
+                    fontSize: 10, fontWeight: 700, cursor: 'pointer', transition: 'all .2s',
                   }}>{l.label}</button>
                 ))}
               </div>
               {activeText && (
                 <>
-                  <div style={{ fontSize: 17, fontWeight: 800, lineHeight: 1.4, marginBottom: 4, color: T.text }}>
+                  <div style={{ fontSize: 17, fontWeight: 800, lineHeight: 1.4, marginBottom: 4, color: T.text, animation: 'screenFadeIn .2s ease both' }}>
                     "{activeText}"
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
@@ -727,7 +885,7 @@ function CoachPanel({ loading, data, voiceName, onClose, onUseAnswer }) {
                     <button onClick={() => { onUseAnswer(activeText); onClose(); }} style={{ background: 'rgba(59,130,246,0.22)', border: '1px solid rgba(59,130,246,0.45)', borderRadius: 8, padding: '5px 10px', color: T.blueLight, fontSize: 11, fontWeight: 700, cursor: 'pointer' }}>✍️ Usar esta</button>
                   </div>
                   {spokenResult && (
-                    <div style={{ background: spokenResult.hasError ? T.rose + '15' : T.green + '15', border: `1px solid ${spokenResult.hasError ? T.rose + '44' : T.green + '44'}`, borderRadius: 10, padding: '8px 12px', marginTop: 8, fontSize: 12 }}>
+                    <div style={{ background: spokenResult.hasError ? T.rose + '15' : T.green + '15', border: `1px solid ${spokenResult.hasError ? T.rose + '44' : T.green + '44'}`, borderRadius: 10, padding: '8px 12px', marginTop: 8, fontSize: 12, animation: 'screenFadeIn .2s ease both' }}>
                       {spokenResult.loading ? <div style={{ color: T.muted }}>⏳ Analizando...</div> : (
                         <>
                           <div style={{ color: T.muted, marginBottom: 4 }}>Dijiste: "{spokenResult.spoken}"</div>
@@ -742,15 +900,7 @@ function CoachPanel({ loading, data, voiceName, onClose, onUseAnswer }) {
               )}
             </div>
 
-            {/* B. Why it works */}
-            {data.whyItWorks && (
-              <div style={{ background: 'rgba(124,58,237,0.1)', border: '1px solid rgba(124,58,237,0.25)', borderRadius: 14, padding: '12px 14px', marginBottom: 10 }}>
-                <div style={{ fontWeight: 800, fontSize: 10, color: T.purpleLight, marginBottom: 6, letterSpacing: 1.2 }}>B. POR QUÉ FUNCIONA</div>
-                <div style={{ fontSize: 13, lineHeight: 1.6, color: T.textSoft }}>{data.whyItWorks}</div>
-              </div>
-            )}
-
-            {/* C. Pronunciation tip */}
+            {/* Pronunciation tip */}
             {data.pronunciationTip && (
               <div style={{ background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.3)', borderRadius: 14, padding: '12px 14px', marginBottom: 10 }}>
                 <div style={{ fontWeight: 800, fontSize: 10, color: T.amber, marginBottom: 6, letterSpacing: 1.2 }}>🔊 PRONUNCIACIÓN</div>
@@ -758,15 +908,7 @@ function CoachPanel({ loading, data, voiceName, onClose, onUseAnswer }) {
               </div>
             )}
 
-            {/* D. Avoid this */}
-            {data.avoidThis && (
-              <div style={{ background: 'rgba(244,63,94,0.1)', border: '1px solid rgba(244,63,94,0.25)', borderRadius: 14, padding: '12px 14px', marginBottom: 10 }}>
-                <div style={{ fontWeight: 800, fontSize: 10, color: T.rose, marginBottom: 6, letterSpacing: 1.2 }}>⚠️ EVITA ESTE ERROR</div>
-                <div style={{ fontSize: 13, lineHeight: 1.6, color: T.textSoft }}>{data.avoidThis}</div>
-              </div>
-            )}
-
-            {/* E. Key vocabulary */}
+            {/* Key vocabulary */}
             {data.keyVocabulary?.length > 0 && (
               <div style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.22)', borderRadius: 14, padding: '12px 14px', marginBottom: 10 }}>
                 <div style={{ fontWeight: 800, fontSize: 10, color: T.green, marginBottom: 8, letterSpacing: 1.2 }}>📚 VOCABULARIO CLAVE</div>
@@ -783,7 +925,7 @@ function CoachPanel({ loading, data, voiceName, onClose, onUseAnswer }) {
               </div>
             )}
 
-            {/* F. Encouragement */}
+            {/* Encouragement */}
             {data.encouragement && (
               <div style={{ textAlign: 'center', padding: '10px 0 4px', fontSize: 13, color: T.purpleLight, fontWeight: 600 }}>
                 ✨ {data.encouragement}
@@ -796,16 +938,50 @@ function CoachPanel({ loading, data, voiceName, onClose, onUseAnswer }) {
   );
 }
 
+// ── Live waveform — real TTS amplitude, driven imperatively (no re-renders) ──
+const WAVE_BAR_COUNT = 5;
+function LiveWaveform({ levelRef, color }) {
+  const barRefs = useRef([]);
+
+  useEffect(() => {
+    let raf;
+    let t = 0;
+    const tick = () => {
+      t += 1;
+      const level = levelRef?.current || 0;
+      barRefs.current.forEach((el, i) => {
+        if (!el) return;
+        const jitter = 0.55 + 0.45 * Math.abs(Math.sin(t * 0.25 + i * 1.3));
+        const h = 5 + level * 22 * jitter;
+        el.style.height = `${h}px`;
+      });
+      raf = requestAnimationFrame(tick);
+    };
+    tick();
+    return () => cancelAnimationFrame(raf);
+  }, [levelRef]);
+
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 4, height: 27, marginTop: 8 }}>
+      {Array.from({ length: WAVE_BAR_COUNT }).map((_, i) => (
+        <div key={i} ref={el => (barRefs.current[i] = el)} style={{
+          width: 4, height: 5, borderRadius: 999, background: color,
+          transition: 'height 60ms linear',
+        }} />
+      ))}
+    </div>
+  );
+}
+
 // ── Conversation hero — big character presence, Speak/Duolingo-Max style ──
-function ConversationHero({ photo, emoji, name, specialty, rating, accent, color, phase, isListening, P }) {
+function ConversationHero({ photo, emoji, name, specialty, rating, accent, color, phase, isListening, levelRef, P }) {
   const speaking = phase === P.AI_PLAYING;
 
   const status = isListening
-    ? { text: '🎙️ Escuchando...', color: T.rose }
-    : phase === P.AI_PLAYING   ? { text: '🔊 Hablando...', color: T.green }
+    ? { text: '👂 Listening...', color: T.rose }
+    : phase === P.AI_PLAYING   ? { text: '🔊 Speaking...', color: T.green }
     : phase === P.LOADING_AUDIO ? { text: '⏳ Preparando audio...', color: T.muted }
-    : phase === P.PROCESSING    ? { text: '⏳ Procesando...', color: T.muted }
-    : phase === P.CORRECTION    ? { text: '📝 Revisando tu respuesta...', color: T.amber }
+    : (phase === P.PROCESSING || phase === P.CORRECTION) ? { text: '🤔 Thinking...', color: T.amber }
     : { text: '💬 Tu turno', color: T.purpleLight };
 
   return (
@@ -814,7 +990,7 @@ function ConversationHero({ photo, emoji, name, specialty, rating, accent, color
       padding: '20px 20px 16px', textAlign: 'center', position: 'relative',
       background: `radial-gradient(ellipse at 50% 0%, ${color}22 0%, transparent 72%)`,
     }}>
-      <TeacherAvatar photo={photo} emoji={emoji} size={80} speaking={speaking} color={color} />
+      <TeacherAvatar photo={photo} emoji={emoji} size={80} speaking={speaking} levelRef={levelRef} color={color} online />
       <div style={{ fontWeight: 900, fontSize: 18, marginTop: 6 }}>{name}</div>
       {(specialty || rating || accent) && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: T.muted, flexWrap: 'wrap', justifyContent: 'center' }}>
@@ -831,6 +1007,7 @@ function ConversationHero({ photo, emoji, name, specialty, rating, accent, color
       }}>
         {status.text}
       </div>
+      {speaking && <LiveWaveform levelRef={levelRef} color={color} />}
     </div>
   );
 }
@@ -890,7 +1067,7 @@ function SpeedSelector({ speed, onChange }) {
 function CharacterSelect({ characters, onSelect, mod }) {
   const SPEED_LABELS = { 0.85: 'Habla lento', 0.92: 'Habla claro', 0.95: 'Ritmo natural', 0.97: 'Ritmo normal', 1.0: 'Ritmo normal', 1.02: 'Algo rápido', 1.05: 'Habla rápido' };
   return (
-    <div style={{ minHeight: '100vh', background: T.bg, padding: '0 0 40px' }}>
+    <div style={{ minHeight: '100vh', background: T.bg, padding: '0 0 40px', animation: 'screenFadeIn .3s ease both' }}>
       <div style={{ textAlign: 'center', padding: '48px 20px 24px',
         background: 'linear-gradient(180deg,rgba(124,58,237,0.15) 0%,transparent 100%)' }}>
         <div style={{ fontSize: 48, marginBottom: 10 }}>{mod.emoji}</div>
@@ -1018,7 +1195,7 @@ function ResultsScreen({ summary, module: mod, scenario, character, navigate, ca
   const dash = animated ? (overall / 100) * circ : 0;
 
   return (
-    <div style={{ minHeight: '100vh', background: 'var(--bg)', padding: '0 18px 60px', overflowY: 'auto' }}>
+    <div style={{ minHeight: '100vh', background: 'var(--bg)', padding: '0 18px 60px', overflowY: 'auto', animation: 'screenFadeIn .35s ease both' }}>
       <Confetti active={showConfetti} />
 
       {/* Hero header */}
@@ -1303,14 +1480,19 @@ export default function ConversationScreen({ module: mod, scenario, cat, mode = 
   const bottomRef         = useRef(null);
   const inputRef          = useRef(null);
   const playedAudioRef    = useRef(new Set());
+  const speakingLevelRef  = useRef(0); // real TTS playback amplitude, 0..1 — read imperatively by TeacherAvatar
   const sessionStartRef   = useRef(Date.now());
   const conversationIdRef = useRef(null);
   const helpPressCountsRef = useRef({});
 
   // Derived
-  const persona = selectedChar
-    ? { name: selectedChar.name, role: selectedChar.role, avatar: selectedChar.avatar }
-    : (mod?.persona || { name: 'AI', role: 'Instructor', avatar: '🤖' });
+  // Memoized so it's referentially stable across renders — otherwise every
+  // memo()'d child that receives `persona` (e.g. AudioMsgCard) would re-render anyway.
+  const persona = useMemo(() => (
+    selectedChar
+      ? { name: selectedChar.name, role: selectedChar.role, avatar: selectedChar.avatar }
+      : (mod?.persona || { name: 'AI', role: 'Instructor', avatar: '🤖' })
+  ), [selectedChar, mod?.persona]);
 
   const charData = getCharacter(persona.name);
   const voiceName = getPersonaVoice(persona.name);
@@ -1324,8 +1506,9 @@ export default function ConversationScreen({ module: mod, scenario, cat, mode = 
 
   // ── Message helpers ─────────────────────────────────────────
   const addMsg = useCallback((msg) => {
-    setMessages(prev => [...prev, msg]);
-    return msg;
+    const stamped = { createdAt: Date.now(), ...msg };
+    setMessages(prev => [...prev, stamped]);
+    return stamped;
   }, []);
 
   const updateMsg = useCallback((id, patch) => {
@@ -1379,11 +1562,27 @@ export default function ConversationScreen({ module: mod, scenario, cat, mode = 
         updateMsg(msgId, { audioState: 'blocked', triggerPlay: triggerFn });
         setPhase(P.AI_DONE);
       },
+      // Real playback amplitude, written straight to a ref (no setState)
+      // so the live waveform never triggers a screen-wide re-render.
+      onLevel: (lvl) => { speakingLevelRef.current = lvl; },
     }).then(ctrl => { audioCtrlRef.current = ctrl; }).catch(() => {
       updateMsg(msgId, { audioState: 'done' });
       setPhase(P.AI_DONE);
     });
   }, [voiceName, getEffectiveSpeed, updateMsg]);
+
+  // Stable per-message handlers (not re-created per bubble) so AudioMsgCard's
+  // memo() actually skips re-rendering bubbles unrelated to the one that changed.
+  const handleReplayAudio = useCallback((msg) => {
+    if (msg.triggerPlay) { msg.triggerPlay(); return; }
+    playedAudioRef.current.delete(msg.id);
+    updateMsg(msg.id, { audioState: 'loading' });
+    setTimeout(() => playAiAudio(msg.content, msg.id), 100);
+  }, [updateMsg, playAiAudio]);
+
+  const handleToggleTranscript = useCallback((msgId, currentlyShown) => {
+    updateMsg(msgId, { showTranscript: !currentlyShown });
+  }, [updateMsg]);
 
   // ── Mount: show opening message ─────────────────────────────
   useEffect(() => {
@@ -1400,6 +1599,7 @@ export default function ConversationScreen({ module: mod, scenario, cat, mode = 
       audioState: 'loading', showTranscript: false,
       translation: null, explanation: null,
       isTurn: getTurnMode(mode, 0).ai,
+      createdAt: Date.now(),
     };
     setMessages([msg]);
     setPhase(P.LOADING_AUDIO);
@@ -1699,6 +1899,15 @@ export default function ConversationScreen({ module: mod, scenario, cat, mode = 
     if (listenCtrlRef.current) setIsListening(true);
   }, [isListening, handleSubmit]);
 
+  // ── Recording duration counter (1Hz, cheap — not part of the 60fps audio path) ──
+  const [listenElapsedSec, setListenElapsedSec] = useState(0);
+  useEffect(() => {
+    if (!isListening) { setListenElapsedSec(0); return; }
+    const start = Date.now();
+    const id = setInterval(() => setListenElapsedSec(Math.floor((Date.now() - start) / 1000)), 1000);
+    return () => clearInterval(id);
+  }, [isListening]);
+
   // ── Character selected ──────────────────────────────────────
   function handleCharSelect(char) {
     setSelectedChar(char);
@@ -1706,6 +1915,7 @@ export default function ConversationScreen({ module: mod, scenario, cat, mode = 
   }
 
   // ── Shortcuts ───────────────────────────────────────────────
+  const lastUserMsgId = [...messages].reverse().find(m => m.role === 'user')?.id;
   const canRespond = phase === P.AI_DONE || phase === P.CORRECTION;
   // Mode overrides: Speaking = always voice, Writing = always text
   const showVoice  = canRespond && !modeCfg.textOnly && !preferText && CAN_LISTEN;
@@ -1740,7 +1950,7 @@ export default function ConversationScreen({ module: mod, scenario, cat, mode = 
   // ── Summary loading ─────────────────────────────────────────
   if (phase === P.SUMMARY_LOAD) {
     return (
-      <div style={{ minHeight: '100vh', background: T.bg, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 20, padding: 32 }}>
+      <div style={{ minHeight: '100vh', background: T.bg, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 20, padding: 32, animation: 'screenFadeIn .3s ease both' }}>
         <div style={{ width: 80, height: 80, borderRadius: '50%',
           background: 'linear-gradient(135deg,rgba(124,58,237,0.3),rgba(59,130,246,0.2))',
           border: `2px solid ${T.purple}44`,
@@ -1769,7 +1979,7 @@ export default function ConversationScreen({ module: mod, scenario, cat, mode = 
 
   // ── Main conversation UI ────────────────────────────────────
   return (
-    <div style={{ minHeight: '100vh', background: 'var(--bg)', display: 'flex', flexDirection: 'column' }}>
+    <div style={{ minHeight: '100vh', background: 'var(--bg)', display: 'flex', flexDirection: 'column', animation: 'screenFadeIn .3s ease both' }}>
 
       {/* ── Slim top bar ── */}
       <div className="chat-header">
@@ -1823,6 +2033,7 @@ export default function ConversationScreen({ module: mod, scenario, cat, mode = 
         color={modeCfg.color}
         phase={phase}
         isListening={isListening}
+        levelRef={speakingLevelRef}
         P={P}
       />
 
@@ -1867,153 +2078,70 @@ export default function ConversationScreen({ module: mod, scenario, cat, mode = 
 
       {/* ── Messages ── */}
       <div style={{ flex: 1, overflowY: 'auto', padding: '14px 16px 8px',
-        display: 'flex', flexDirection: 'column', gap: 10 }}>
+        display: 'flex', flexDirection: 'column', gap: 14 }}>
 
         {messages.map((msg) => {
           if (msg.role === 'ai' && msg.audioState !== 'text') {
             return (
-              <AudioMsgCard
-                key={msg.id}
-                msg={msg}
-                persona={persona}
-                translating={translatingId === msg.id}
-                onReplay={() => {
-                  if (msg.triggerPlay) { msg.triggerPlay(); return; }
-                  playedAudioRef.current.delete(msg.id);
-                  updateMsg(msg.id, { audioState: 'loading' });
-                  setTimeout(() => playAiAudio(msg.content, msg.id), 100);
-                }}
-                onToggleTranscript={() => updateMsg(msg.id, { showTranscript: !msg.showTranscript })}
-                onTranslate={() => handleTranslate(msg.id, msg.content)}
-                onHelpMe={() => handleHelpMe(msg.id, msg.content)}
-              />
+              <div key={msg.id} style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
+                <AudioMsgCard
+                  msg={msg}
+                  persona={persona}
+                  translating={translatingId === msg.id}
+                  onReplay={handleReplayAudio}
+                  onToggleTranscript={handleToggleTranscript}
+                  onTranslate={handleTranslate}
+                  onHelpMe={handleHelpMe}
+                />
+                <div style={{ fontSize: 10, color: T.muted, marginTop: 4, marginLeft: 6 }}>{formatTime(msg.createdAt)}</div>
+              </div>
             );
           }
 
           if (msg.role === 'ai' && msg.audioState === 'text') {
             return (
-              <div key={msg.id} style={aiBubble}>
-                <div style={{ fontSize: 12, color: T.muted, marginBottom: 6 }}>💬 {persona.name}</div>
-                <div style={{ fontSize: 14, lineHeight: 1.5, marginBottom: 10 }}>{msg.content}</div>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                  <SmallBtn onClick={() => handleTranslate(msg.id, msg.content)} active={Boolean(msg.translation)}>
-                    {translatingId === msg.id ? '...' : msg.translation ? '🌐 Ocultar' : '🇪🇸 Traducir'}
-                  </SmallBtn>
-                  <SmallBtn onClick={() => handleHelpMe(msg.id, msg.content)} color={T.rose}>🆘 Ayúdame</SmallBtn>
-                </div>
-                {msg.translation && (
-                  <div style={{ fontSize: 12, color: T.textSoft, fontStyle: 'italic',
-                    background: T.card3, borderRadius: 8, padding: '5px 8px', marginTop: 8 }}>
-                    🇪🇸 {msg.translation}
+              <div key={msg.id} style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start' }}>
+                <div style={aiBubble}>
+                  <div style={{ fontSize: 12, color: T.muted, marginBottom: 6 }}>💬 {persona.name}</div>
+                  <div style={{ fontSize: 14, lineHeight: 1.5, marginBottom: 10 }}>{msg.content}</div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <SmallBtn onClick={() => handleTranslate(msg.id, msg.content)} active={Boolean(msg.translation)}>
+                      {translatingId === msg.id ? '...' : msg.translation ? '🌐 Ocultar' : '🇪🇸 Traducir'}
+                    </SmallBtn>
+                    <SmallBtn onClick={() => handleHelpMe(msg.id, msg.content)} color={T.rose}>🆘 Ayúdame</SmallBtn>
                   </div>
-                )}
+                  {msg.translation && (
+                    <div style={{ fontSize: 12, color: T.textSoft, fontStyle: 'italic',
+                      background: T.card3, borderRadius: 8, padding: '5px 8px', marginTop: 8 }}>
+                      🇪🇸 {msg.translation}
+                    </div>
+                  )}
+                </div>
+                <div style={{ fontSize: 10, color: T.muted, marginTop: 4, marginLeft: 6 }}>{formatTime(msg.createdAt)}</div>
               </div>
             );
           }
 
           if (msg.role === 'user') {
+            const isLastUser = msg.id === lastUserMsgId;
+            const seen = isLastUser && phase !== P.PROCESSING;
             return (
-              <div key={msg.id} style={{ display: 'flex', justifyContent: 'flex-end', animation: 'fadeIn 0.25s ease' }}>
+              <div key={msg.id} style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
                 <div style={userBubble}>{msg.content}</div>
+                <div style={{ fontSize: 10, color: T.muted, marginTop: 4, marginRight: 6, display: 'flex', alignItems: 'center', gap: 4 }}>
+                  {formatTime(msg.createdAt)}
+                  {isLastUser && (
+                    <span style={{ color: seen ? T.blueLight : T.muted, transition: 'color .3s' }}>
+                      {seen ? '✓✓ Visto' : '✓ Enviado'}
+                    </span>
+                  )}
+                </div>
               </div>
             );
           }
 
           if (msg.role === 'correction' && msg.data) {
-            const d = msg.data;
-            const scoreColor = d.score >= 80 ? T.green : d.score >= 65 ? T.amber : T.rose;
-            const scoreIcon = d.score >= 80 ? '✅' : d.score >= 65 ? '⚡' : '📌';
-            return (
-              <div key={msg.id} style={{
-                background: d.hasError
-                  ? `linear-gradient(135deg,${T.rose}0d,${T.card}cc)`
-                  : `linear-gradient(135deg,${T.green}0d,${T.card}cc)`,
-                border: `1px solid ${d.hasError ? T.rose + '44' : T.green + '44'}`,
-                borderRadius: 18, padding: '14px 16px',
-                animation: 'fadeIn 0.3s ease',
-              }}>
-                {/* Header row */}
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <span style={{ fontSize: 15 }}>{scoreIcon}</span>
-                    <span style={{ fontWeight: 800, fontSize: 12, color: d.hasError ? T.rose : T.green }}>
-                      {d.hasError ? 'Hay un error' : '¡Muy bien!'}
-                    </span>
-                  </div>
-                  {d.score && (
-                    <div style={{ background: scoreColor + '22', border: `1px solid ${scoreColor}55`,
-                      borderRadius: 20, padding: '3px 10px', fontSize: 11, fontWeight: 800, color: scoreColor }}>
-                      {d.score}/100
-                    </div>
-                  )}
-                </div>
-
-                {/* Good */}
-                {d.good && (
-                  <div style={{ fontSize: 12, color: T.green, lineHeight: 1.5, marginBottom: d.hasError ? 8 : 0 }}>
-                    {d.good}
-                  </div>
-                )}
-
-                {/* Error explanation */}
-                {d.hasError && d.improve && (
-                  <div style={{ fontSize: 13, color: T.textSoft, lineHeight: 1.5, marginBottom: 6 }}>
-                    {d.improve}
-                  </div>
-                )}
-
-                {d.hasError && d.errorExplanation && (
-                  <div style={{ fontSize: 12, color: T.muted, lineHeight: 1.5, marginBottom: 6,
-                    background: T.card3, borderRadius: 10, padding: '6px 10px' }}>
-                    ℹ️ {d.errorExplanation}
-                  </div>
-                )}
-
-                {/* Natural alternative */}
-                {d.hasError && d.natural && (
-                  <div style={{ background: T.amber + '15', border: `1px solid ${T.amber}33`,
-                    borderRadius: 12, padding: '8px 12px', marginBottom: 6 }}>
-                    <div style={{ fontSize: 10, fontWeight: 700, color: T.amber, marginBottom: 3 }}>MEJOR FORMA</div>
-                    <div style={{ fontSize: 13, color: T.text, fontWeight: 700 }}>"{d.natural}"</div>
-                  </div>
-                )}
-
-                {/* Writing mode alternatives */}
-                {mode === 'writing' && d.alternatives?.length > 0 && (
-                  <div style={{ marginTop: 10 }}>
-                    <div style={{ fontSize: 10, fontWeight: 700, color: T.muted, marginBottom: 6, letterSpacing: 0.5 }}>
-                      TAMBIÉN PUEDES DECIR
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      {d.alternatives.map((alt, i) => {
-                        const altColors = [T.blueLight, T.green, T.purple];
-                        const c = altColors[i] || T.purple;
-                        return (
-                          <div key={alt.style} style={{
-                            background: `${c}10`, border: `1px solid ${c}30`,
-                            borderRadius: 10, padding: '8px 10px',
-                          }}>
-                            <div style={{ fontSize: 9, fontWeight: 800, color: c, marginBottom: 2, letterSpacing: 0.4 }}>
-                              {alt.label?.toUpperCase()}
-                            </div>
-                            <div style={{ fontSize: 12, color: T.text, fontWeight: 600 }}>"{alt.text}"</div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Pronunciation note */}
-                {d.pronunciationNote && (
-                  <div style={{ fontSize: 11, color: T.blueLight, lineHeight: 1.4, marginTop: 4,
-                    display: 'flex', gap: 5, alignItems: 'flex-start' }}>
-                    <span style={{ flexShrink: 0 }}>🔊</span>
-                    <span>{d.pronunciationNote}</span>
-                  </div>
-                )}
-              </div>
-            );
+            return <FeedbackCard key={msg.id} data={msg.data} mode={mode} />;
           }
 
           return null;
@@ -2077,12 +2205,15 @@ export default function ConversationScreen({ module: mod, scenario, cat, mode = 
           </div>
         )}
 
-        {/* Interim voice text preview */}
+        {/* Live transcript preview — grows in smoothly, no popping in */}
         {isListening && interimText && (
-          <div style={{ background: T.card3, border: `1px solid ${T.border}`,
+          <div style={{ background: T.card3,
+            borderTop: `1px solid ${T.rose}33`, borderRight: `1px solid ${T.rose}33`, borderBottom: `1px solid ${T.rose}33`,
+            borderLeft: `3px solid ${T.rose}`,
             borderRadius: 12, padding: '8px 12px', marginBottom: 10, fontSize: 13,
-            color: T.muted, fontStyle: 'italic' }}>
-            🎤 {interimText}...
+            color: T.text, animation: 'screenFadeIn .18s ease both', display: 'flex', alignItems: 'baseline', gap: 6 }}>
+            <span style={{ flexShrink: 0 }}>🎤</span>
+            <span>{interimText}<span style={{ opacity: 0.5 }}>...</span></span>
           </div>
         )}
 
@@ -2099,7 +2230,9 @@ export default function ConversationScreen({ module: mod, scenario, cat, mode = 
               {isListening ? '⏹' : '🎙️'}
             </button>
             {isListening
-              ? <div style={{ fontSize: 12, color: 'var(--red)', fontWeight: 700 }}>Escuchando... toca para detener</div>
+              ? <div style={{ fontSize: 12, color: 'var(--red)', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                  👂 Listening... {Math.floor(listenElapsedSec / 60)}:{(listenElapsedSec % 60).toString().padStart(2, '0')}
+                </div>
               : <div className="small muted">Toca para hablar en inglés</div>}
             {!modeCfg.voiceOnly && !modeCfg.noHelp && (
               <button onClick={() => setPreferText(true)} style={{
@@ -2236,10 +2369,6 @@ export default function ConversationScreen({ module: mod, scenario, cat, mode = 
         @keyframes pulseGlow {
           0%, 100% { opacity: 0.6; }
           50%       { opacity: 1; }
-        }
-        @keyframes teacherAvatarPulse {
-          0%, 100% { transform: scale(1); }
-          50%       { transform: scale(1.06); }
         }
       `}</style>
     </div>

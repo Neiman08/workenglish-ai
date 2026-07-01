@@ -220,7 +220,7 @@ export default function DashboardScreen({ user, dashData, navigate }) {
               title={cat.label}
               icon={cat.emoji}
               color={cat.color}
-              onClick={() => navigate(cat.id === 'ciudadania' ? 'citizenship' : 'category', { cat })}
+              onClick={() => navigate('category', { cat })}
             />
           ))}
         </div>

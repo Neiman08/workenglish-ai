@@ -28,6 +28,13 @@
 * {
   box-sizing: border-box;
 }
+/* Universal button press feedback — nothing should feel static on tap */
+button:not(:disabled) {
+  transition: transform .12s ease, opacity .12s ease;
+}
+button:not(:disabled):active {
+  transform: scale(0.96);
+}
 body {
   margin: 0;
   background:
@@ -392,4 +399,26 @@ body {
 @keyframes confettifall {
   0% { transform: translateY(-20px) rotate(0deg); opacity: 1; }
   100% { transform: translateY(100vh) rotate(720deg); opacity: 0; }
+}
+
+/* TeacherAvatar — shared across ModuleScreen, CharacterSelect, ConversationScreen */
+@keyframes teacherAvatarPulse {
+  0%, 100% { transform: scale(1); }
+  50%       { transform: scale(1.06); }
+}
+@keyframes teacherAvatarBreathe {
+  0%, 100% { transform: scale(1); }
+  50%       { transform: scale(1.025); }
+}
+@keyframes bubbleInLeft {
+  from { opacity: 0; transform: translateY(8px) scale(.92); }
+  to   { opacity: 1; transform: translateY(0)   scale(1);   }
+}
+@keyframes bubbleInRight {
+  from { opacity: 0; transform: translateY(8px) scale(.92); }
+  to   { opacity: 1; transform: translateY(0)   scale(1);   }
+}
+@keyframes screenFadeIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
 }

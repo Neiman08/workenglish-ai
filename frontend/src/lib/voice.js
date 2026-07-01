@@ -344,6 +344,7 @@ export async function playCharacterVoice(text, options = {}) {
     onEnd,
     onError,
     onAutoplayBlocked,
+    onLevel, // (level: 0..1) — real playback amplitude, sampled via AnalyserNode
   } = options;
 
   try {
@@ -365,20 +366,47 @@ export async function playCharacterVoice(text, options = {}) {
 
     const cleanup = () => { try { URL.revokeObjectURL(url); } catch {} };
 
-    audio.onended = () => { cleanup(); onEnd?.(); };
-    audio.onerror = () => { cleanup(); onEnd?.(); }; // treat error as "done" to not block UX
+    // Real amplitude analysis for a live waveform, not a canned animation.
+    // Optional: if AudioContext/routing fails, playback still works normally.
+    let analyser = null, rafId = null;
+    if (onLevel) {
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        const ctx = new AudioCtx();
+        const source = ctx.createMediaElementSource(audio);
+        analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        source.connect(analyser);
+        analyser.connect(ctx.destination);
+      } catch {
+        analyser = null;
+      }
+    }
+    const sampleLevel = () => {
+      if (!analyser) return;
+      const data = new Uint8Array(analyser.frequencyBinCount);
+      analyser.getByteFrequencyData(data);
+      const avg = data.reduce((s, v) => s + v, 0) / data.length;
+      onLevel(Math.min(1, avg / 90));
+      rafId = requestAnimationFrame(sampleLevel);
+    };
+    const stopSampling = () => { if (rafId) cancelAnimationFrame(rafId); rafId = null; onLevel?.(0); };
+
+    audio.onended = () => { stopSampling(); cleanup(); onEnd?.(); };
+    audio.onerror = () => { stopSampling(); cleanup(); onEnd?.(); }; // treat error as "done" to not block UX
 
     try {
       onStart?.();
       await audio.play();
+      if (analyser) sampleLevel();
     } catch {
       // Autoplay blocked by browser — caller must trigger play on user gesture
-      onAutoplayBlocked?.(() => { onStart?.(); audio.play().catch(() => {}); });
+      onAutoplayBlocked?.(() => { onStart?.(); audio.play().then(() => analyser && sampleLevel()).catch(() => {}); });
     }
 
     return {
-      stop: () => { audio.pause(); cleanup(); },
-      replay: () => { audio.currentTime = 0; onStart?.(); audio.play().catch(() => {}); },
+      stop: () => { stopSampling(); audio.pause(); cleanup(); },
+      replay: () => { audio.currentTime = 0; onStart?.(); audio.play().then(() => analyser && sampleLevel()).catch(() => {}); },
     };
 
   } catch (err) {

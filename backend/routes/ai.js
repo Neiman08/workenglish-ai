@@ -222,7 +222,7 @@ router.post('/correction', optionalAuth, async (req, res) => {
       translation: '',
       score: 88,
       newWords: [],
-      scores: { pronunciation: 85, grammar: 85, fluency: 85, vocabulary: 85, confidence: 80 },
+      scores: { pronunciation: 85, grammar: 85, fluency: 85, vocabulary: 85, confidence: 80, naturalness: 85 },
     });
   }
 
@@ -258,7 +258,8 @@ Respond ONLY with valid JSON (no markdown):
     "grammar": number 55-100,
     "fluency": number 55-100,
     "vocabulary": number 55-100,
-    "confidence": number 55-100
+    "confidence": number 55-100,
+    "naturalness": number 55-100
   }${!isVoice ? `,
   "alternatives": [
     { "style": "formal", "label": "Formal", "text": "A more formal, professional version" },
@@ -295,7 +296,7 @@ Respond ONLY with valid JSON (no markdown):
       hasError: false, userText, correctedText: userText,
       errorType: 'none', good: 'Buena respuesta.', improve: '', natural: '',
       errorExplanation: '', tip: 'Sigue practicando.', translation: '', score: 78,
-      newWords: [], scores: { pronunciation: 75, grammar: 78, fluency: 75, vocabulary: 78, confidence: 75 },
+      newWords: [], scores: { pronunciation: 75, grammar: 78, fluency: 75, vocabulary: 78, confidence: 75, naturalness: 75 },
     });
   }
 });
