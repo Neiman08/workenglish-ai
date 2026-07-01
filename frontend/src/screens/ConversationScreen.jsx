@@ -9,6 +9,7 @@ import { T } from '../styles/tokens.js';
 import { ai as aiApi, stats as statsApi } from '../lib/api.js';
 import { playCharacterVoice, startListening, getPersonaVoice, getCharacter, CHARACTERS, SPEEDS, CAN_LISTEN, ACCENT_LABELS } from '../lib/voice.js';
 import TeacherAvatar from '../components/TeacherAvatar.jsx';
+import useMicLevel from '../hooks/useMicLevel.js';
 
 const MAX_TURNS = 8;
 
@@ -795,6 +796,45 @@ function CoachPanel({ loading, data, voiceName, onClose, onUseAnswer }) {
   );
 }
 
+// ── Conversation hero — big character presence, Speak/Duolingo-Max style ──
+function ConversationHero({ photo, emoji, name, specialty, rating, accent, color, phase, isListening, P }) {
+  const speaking = phase === P.AI_PLAYING;
+
+  const status = isListening
+    ? { text: '🎙️ Escuchando...', color: T.rose }
+    : phase === P.AI_PLAYING   ? { text: '🔊 Hablando...', color: T.green }
+    : phase === P.LOADING_AUDIO ? { text: '⏳ Preparando audio...', color: T.muted }
+    : phase === P.PROCESSING    ? { text: '⏳ Procesando...', color: T.muted }
+    : phase === P.CORRECTION    ? { text: '📝 Revisando tu respuesta...', color: T.amber }
+    : { text: '💬 Tu turno', color: T.purpleLight };
+
+  return (
+    <div style={{
+      display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6,
+      padding: '20px 20px 16px', textAlign: 'center', position: 'relative',
+      background: `radial-gradient(ellipse at 50% 0%, ${color}22 0%, transparent 72%)`,
+    }}>
+      <TeacherAvatar photo={photo} emoji={emoji} size={80} speaking={speaking} color={color} />
+      <div style={{ fontWeight: 900, fontSize: 18, marginTop: 6 }}>{name}</div>
+      {(specialty || rating || accent) && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: T.muted, flexWrap: 'wrap', justifyContent: 'center' }}>
+          {specialty}
+          {rating && <span style={{ color: '#facc15', fontWeight: 700 }}>⭐ {rating}</span>}
+          {accent && <span>{ACCENT_LABELS[accent]}</span>}
+        </div>
+      )}
+      <div style={{
+        display: 'inline-flex', alignItems: 'center', gap: 6, marginTop: 6,
+        padding: '4px 13px', borderRadius: 20, fontSize: 12, fontWeight: 700,
+        color: status.color, background: `${status.color}18`, border: `1px solid ${status.color}33`,
+        transition: 'color .2s, background .2s',
+      }}>
+        {status.text}
+      </div>
+    </div>
+  );
+}
+
 // ── Objectives bar ─────────────────────────────────────────────
 function ObjectivesBar({ objectives = [], turnIndex, maxTurns }) {
   const progress = Math.min(1, turnIndex / maxTurns);
@@ -1243,6 +1283,7 @@ export default function ConversationScreen({ module: mod, scenario, cat, mode = 
   const [preferText, setPreferText] = useState(modeCfg.textOnly);
   const [inputText, setInputText] = useState('');
   const [isListening, setIsListening] = useState(false);
+  const micLevel = useMicLevel(isListening); // 0..1, drives the live mic-button glow
   const [interimText, setInterimText] = useState('');
   const [speed, setSpeed] = useState('normal');
   const [corrections, setCorrections] = useState([]);
@@ -1730,33 +1771,17 @@ export default function ConversationScreen({ module: mod, scenario, cat, mode = 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg)', display: 'flex', flexDirection: 'column' }}>
 
-      {/* ── Header ── */}
+      {/* ── Slim top bar ── */}
       <div className="chat-header">
         <button className="icon-btn" style={{ width: 38, height: 38, fontSize: 16 }}
           onClick={() => mod?.isFreeMode ? navigate('free-practice') : navigate('practice-mode', { module: mod, scenario, cat })}>
           ←
         </button>
 
-        {/* Avatar with online indicator — pulses while the character is speaking */}
-        <div style={{ position: 'relative', flexShrink: 0 }}>
-          <TeacherAvatar
-            photo={charData.photo}
-            emoji={charData.emoji || persona.avatar}
-            size={40}
-            speaking={phase === P.AI_PLAYING}
-            color={modeCfg.color}
-          />
-          <div className="online-dot" style={{ position: 'absolute', bottom: 0, right: 0, width: 11, height: 11, border: '2px solid var(--bg)' }} />
-        </div>
-
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontWeight: 800, fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{persona.name}</div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-            <div className="online-dot" style={{ width: 6, height: 6 }} />
-            <span className="small muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-              {persona.role} · {scenario?.label || 'Práctica libre'}
-            </span>
-          </div>
+          <span className="small muted" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block' }}>
+            {persona.role} · {scenario?.label || 'Práctica libre'}
+          </span>
         </div>
 
         {/* Mode badge + turn progress */}
@@ -1786,6 +1811,20 @@ export default function ConversationScreen({ module: mod, scenario, cat, mode = 
           )}
         </div>
       </div>
+
+      {/* ── Character hero — big presence, pulses while speaking ── */}
+      <ConversationHero
+        photo={charData.photo}
+        emoji={charData.emoji || persona.avatar}
+        name={persona.name}
+        specialty={charData.specialty}
+        rating={charData.rating}
+        accent={charData.accent}
+        color={modeCfg.color}
+        phase={phase}
+        isListening={isListening}
+        P={P}
+      />
 
       {/* ── Objectives bar ── */}
       {mod?.objectives?.length > 0 && (
@@ -2050,7 +2089,13 @@ export default function ConversationScreen({ module: mod, scenario, cat, mode = 
         {/* Voice mode */}
         {showVoice && (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
-            <button onClick={startVoice} className={`mic-button${isListening ? ' listening' : ''}`}>
+            <button onClick={startVoice} className={`mic-button${isListening ? ' listening' : ''}`}
+              style={isListening ? {
+                animation: 'none', // live mic level drives the glow instead of the CSS keyframe
+                transform: `scale(${1 + micLevel * 0.18})`,
+                boxShadow: `0 0 ${28 + micLevel * 50}px rgba(239,68,68,${0.45 + micLevel * 0.4})`,
+                transition: 'transform 60ms linear, box-shadow 60ms linear',
+              } : undefined}>
               {isListening ? '⏹' : '🎙️'}
             </button>
             {isListening
