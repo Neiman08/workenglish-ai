@@ -11,11 +11,19 @@ import { playCharacterVoice, startListening, getPersonaVoice, getCharacter, CHAR
 
 const MAX_TURNS = 8;
 
-const TURN_MODES = [
+// Only 'real-life' (and exam, which mirrors it) mixes audio/text turns.
+// Speaking/Listening/Writing each have a single fixed AI turn type — see getTurnMode.
+const MIXED_TURN_SEQUENCE = [
   { ai: 'audio' }, { ai: 'audio' }, { ai: 'text' },
   { ai: 'audio' }, { ai: 'audio' }, { ai: 'text' },
 ];
-const getTurn = (i) => TURN_MODES[i % TURN_MODES.length];
+
+function getTurnMode(mode, turnIndex) {
+  if (mode === 'speaking')  return { ai: 'audio' };
+  if (mode === 'listening') return { ai: 'audio' };
+  if (mode === 'writing')   return { ai: 'text' };
+  return MIXED_TURN_SEQUENCE[turnIndex % MIXED_TURN_SEQUENCE.length]; // reallife, exam
+}
 
 const P = {
   LOADING_AUDIO : 'loading-audio',
@@ -1338,7 +1346,7 @@ export default function ConversationScreen({ module: mod, scenario, cat, mode = 
       id: msgId, role: 'ai', content: openingText,
       audioState: 'loading', showTranscript: false,
       translation: null, explanation: null,
-      isTurn: getTurn(0).ai,
+      isTurn: getTurnMode(mode, 0).ai,
     };
     setMessages([msg]);
     setPhase(P.LOADING_AUDIO);
@@ -1479,12 +1487,14 @@ export default function ConversationScreen({ module: mod, scenario, cat, mode = 
   }, [suggestPanel, messages, scenario, mod, level, persona.name]);
 
   // ── Use suggested answer (places text in input, doesn't submit) ─
+  // Speaking mode never switches to text input — student still submits by mic.
   const handleUseAnswer = useCallback((text) => {
+    if (modeCfg.voiceOnly) { handleSubmit(text, 'voice'); return; }
     setInputText(text);
     setPreferText(true);
     setSuggestPanel(null);
     setTimeout(() => inputRef.current?.focus(), 100);
-  }, []);
+  }, [modeCfg.voiceOnly, handleSubmit]);
 
   // ── Submit student answer ───────────────────────────────────
   const handleSubmit = useCallback(async (text, inputType = 'voice') => {
@@ -1531,7 +1541,7 @@ export default function ConversationScreen({ module: mod, scenario, cat, mode = 
     // ── AI response ───────────────────────────────────────
     const aiText = aiReply || 'I see. Tell me more.';
     const aiMsgId = Date.now() + Math.random();
-    const turn = getTurn(newTurnIndex);
+    const turn = getTurnMode(mode, newTurnIndex);
 
     if (turn.ai === 'audio') {
       addMsg({ id: aiMsgId, role: 'ai', content: aiText, audioState: 'loading', showTranscript: false, translation: null, explanation: null });
